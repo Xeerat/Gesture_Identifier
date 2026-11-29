@@ -1,8 +1,9 @@
 """Локальный предпросмотр SSD1306-паттернов без подключения OLED/I2C."""
 import tkinter as tk
+import time
 
-from patterns import GESTURE_PATTERNS
-from PIL import Image, ImageDraw, ImageTk
+from patterns import GESTURE_PATTERNS, ROBOEYES_OPEN, ROBOEYES_CLOSED
+from PIL import Image, ImageTk
 
 SCREEN_SIZE = (128, 64)
 SCALE = 5
@@ -10,30 +11,25 @@ GESTURES = ("stop", "rock", "palm", "one", "like", "four", "dislike", "roboeyes"
 
 
 def make_frame(name: str) -> Image.Image:
-    # Используем режим "L" (grayscale) вместо "1". 
-    # Это гарантирует корректное отображение в ImageTk и стабильную отрисовку.
-    # 0 = черный, 255 = белый
-    screen = Image.new("L", SCREEN_SIZE, 0)
-    
+    """Создаёт кадр предпросмотра исключительно из HEX-паттерна."""
     if name == "roboeyes":
-        draw = ImageDraw.Draw(screen)
-        # Используем 255 для белого цвета
-        draw.rounded_rectangle((16, 15, 53, 49), radius=8, outline=255, width=3)
-        draw.rounded_rectangle((27, 24, 41, 39), radius=4, fill=255)
-        draw.rounded_rectangle((75, 15, 112, 49), radius=8, outline=255, width=3)
-        draw.rounded_rectangle((86, 24, 100, 39), radius=4, fill=255)
+        # Та же временная логика моргания, что и в OLEDController.
+        is_blinking = (time.time() % 2.5) < 0.15
+        hex_data = ROBOEYES_CLOSED if is_blinking else ROBOEYES_OPEN
+        screen = Image.frombytes("1", SCREEN_SIZE, bytes.fromhex(hex_data))
     else:
-        # Загружаем 1-битный паттерн из hex
+        # Жесты хранятся как 64x64 и размещаются по центру экрана 128x64.
         icon = Image.frombytes("1", (64, 64), bytes.fromhex(GESTURE_PATTERNS[name]))
-        # Конвертируем в "L". 
-        # Трюк с .point() нужен, потому что при прямой конвертации "1" -> "L" 
-        # значение 1 становится 1 (очень темно-серый, почти черный). 
-        # Мы принудительно делаем все ненулевые пиксели ярко-белыми (255).
-        icon = icon.convert("L").point(lambda p: 255 if p > 0 else 0)
+        screen = Image.new("1", SCREEN_SIZE, 0)
         screen.paste(icon, (32, 0))
-        
-    # Масштабируем. Для режима "L" NEAREST работает идеально, сохраняя четкие пиксели
-    return screen.resize((SCREEN_SIZE[0] * SCALE, SCREEN_SIZE[1] * SCALE), Image.Resampling.NEAREST)
+
+    # Увеличение без сглаживания сохраняет форму пикселей OLED.
+    return screen.convert("L").point(
+        lambda pixel: 255 if pixel else 0
+    ).resize(
+        (SCREEN_SIZE[0] * SCALE, SCREEN_SIZE[1] * SCALE),
+        Image.Resampling.NEAREST
+    )
 
 
 class GesturePreview:
@@ -53,7 +49,7 @@ class GesturePreview:
         self.paused = False
         self.photo = None
         self.show(0)
-        self.root.after(5000, self.tick)
+        self.root.after(50, self.tick)
 
     def show(self, index: int):
         self.index = index % len(GESTURES)
@@ -69,8 +65,14 @@ class GesturePreview:
 
     def tick(self):
         if not self.paused:
-            self.show(self.index + 1)
-            self.root.after(5000, self.tick)
+            current_name = GESTURES[self.index]
+            if current_name == "roboeyes":
+                # Частое обновление нужно только для отображения моргания.
+                self.show(self.index)
+                self.root.after(50, self.tick)
+            else:
+                self.show(self.index + 1)
+                self.root.after(5000, self.tick)
 
 
 def main():

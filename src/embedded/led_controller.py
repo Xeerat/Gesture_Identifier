@@ -8,7 +8,7 @@ from luma.oled.device import ssd1306
 from PIL import Image
 
 from ..interfaces import LEDControllerInterface
-from .patterns import get_pattern
+from .patterns import get_pattern, ROBOEYES_OPEN, ROBOEYES_CLOSED
 
 logger = logging.getLogger(__name__)
 
@@ -188,8 +188,11 @@ class OLEDController(LEDControllerInterface):
             if self.device:
                 # Ожидание
                 if gesture == "roboeyes":
-                    with canvas(self.device) as draw:
-                        self._draw_roboeyes_with_blink(draw)
+                    # Моргание каждые 2.5 секунды на 0.15 секунды.
+                    is_blinking = (time.time() % 2.5) < 0.15
+                    hex_data = ROBOEYES_CLOSED if is_blinking else ROBOEYES_OPEN
+                    image = Image.frombytes("1", (128, 64), bytes.fromhex(hex_data))
+                    self.device.display(image)
                 # Паттерны жестов
                 else:
                     hex_data = get_pattern(gesture)
