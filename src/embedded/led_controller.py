@@ -8,7 +8,7 @@ from luma.core.render import canvas
 from luma.oled.device import ssd1306
 from PIL import Image
 
-from embedded.patterns import get_pattern
+from embedded.patterns import get_pattern, ROBOEYES_OPEN, ROBOEYES_CLOSED
 from interfaces import LEDControllerInterface
 
 logger = logging.getLogger(__name__)
@@ -297,33 +297,6 @@ class OLEDController(LEDControllerInterface):
             self._last_update_time = time.time()
         logger.info("[OLED] Переход в режим ожидания (idle)")
 
-    def _draw_roboeyes_with_blink(self, draw) -> None:
-        """
-        Отрисовывает кадр анимации ожидания ("RoboEyes") с логикой моргания.
-
-        Моргание происходит циклически: каждые ~2.5 секунды глаза "закрываются"
-        (отрисовываются как горизонтальные линии) на 0.15 секунды.
-
-        Args:
-            draw: Объект отрисовки `luma.core.render.canvas`, предоставленный
-                  контекстным менеджером `canvas`.
-        """
-        current_time = time.time()
-        is_blinking = (current_time % 2.5) < 0.15
-
-        draw.rectangle((0, 0, 127, 63), fill="black")
-
-        if is_blinking:
-            draw.line((20, 32, 52, 32), fill="white", width=3)
-            draw.line((76, 32, 108, 32), fill="white", width=3)
-        else:
-            draw.rounded_rectangle((16, 16, 52, 48), radius=6, outline="white", width=2)
-            draw.rectangle((28, 26, 40, 38), fill="white")
-            draw.rounded_rectangle(
-                (76, 16, 112, 48), radius=6, outline="white", width=2
-            )
-            draw.rectangle((88, 26, 100, 38), fill="white")
-
     def _display_loop(self) -> None:
         """
         Фоновый цикл отрисовки, работающий в отдельном потоке (~30 FPS).
@@ -348,9 +321,11 @@ class OLEDController(LEDControllerInterface):
 
             if self.device:
                 if gesture == "roboeyes":
-                    # canvas работает с _MockSSD1306, так как у него есть width, height и метод display()
-                    with canvas(self.device) as draw:
-                        self._draw_roboeyes_with_blink(draw)
+                    # Моргание каждые 2.5 секунды на 0.15 секунды.
+                    is_blinking = (time.time() % 2.5) < 0.15
+                    hex_data = ROBOEYES_CLOSED if is_blinking else ROBOEYES_OPEN
+                    image = Image.frombytes("1", (128, 64), bytes.fromhex(hex_data))
+                    self.device.display(image)
                 else:
                     try:
                         hex_data = get_pattern(gesture)
